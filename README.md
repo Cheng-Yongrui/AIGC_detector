@@ -1,40 +1,71 @@
-# 环境准备
-## 1. 安装依赖库
+环境准备
+1. 安装依赖库
 pip install torch torchvision transformers pillow pandas tqdm openpyxl
 如需 GPU 加速，请安装对应 CUDA 版本的 PyTorch。
 
-## 2. 首次运行
-程序会自动从 Hugging Face 下载 Nahrawy/AIorNot 模型（约 350MB），请保持网络畅通。
-模型存放于 ~/.cache/huggingface/hub/，后续无需重新下载。
+2. 首次运行
+程序会自动从 Hugging Face 下载 10 个模型（共约 3.5GB），请保持网络畅通。
+部分模型下载失败会自动跳过，不影响其余模型运行。
 
-# 使用说明
+集成模型列表（v4.0 - 10 模型）
+
+| # | 模型简称         | 架构      | 准确率  | 说明 |
+|---|-----------------|-----------|---------|------|
+| 1 | NYUAD_ViT       | ViT       | 97.36%  | 纽约大学通用AIGC检测 |
+| 2 | DIMA_ViT        | ViT       | 99.27%  | 深度伪造/人脸敏感 |
+| 3 | Organika_Swin   | Swin      | 98.13%  | SDXL/新模型优化 |
+| 4 | UmmMaybe_ViT    | ViT       | 94.20%  | AI艺术图像检测 |
+| 5 | Ateeqq_SigLIP   | SigLIP    | 99.23%  | SigLIP架构高精度 |
+| 6 | Smogy_Swin      | Swin      | 98.18%  | Swin微调跨域评估 |
+| 7 | Haywood_SwinV2  | SwinV2    | 98.15%  | 2亿参数大模型 |
+| 8 | MikeData_ViT    | ViT       | 99.53%  | 最高准确率ViT |
+| 9 | Wvolf_ViT       | ViT       | 98.70%  | 学术论文Deepfake检测 |
+|10 | Prithiv_ViT     | ViT       | 95.00%  | 开源深度伪造检测 |
+
+架构覆盖：ViT ×5, Swin ×2, SwinV2, SigLIP — 多架构互补，消除单一架构盲区
+
+改进说明（v4.0）
+- 10 模型集成：从 3 个扩展到 10 个高准确率模型
+- 架构多样性：ViT、Swin、SwinV2、SigLIP 四种架构覆盖
+- 等权投票：所有模型等权平均，简单有效
+- 模型一致性：model_agreement 字段显示 X/N 模型同意 AI 判定
+- 多次扰动推理：每个模型检测 num_runs 次，取平均值
+- 容错机制：部分模型加载失败自动跳过，不影响整体
+
+使用说明
 参数	作用	默认值
 -i / --input	必填。图片路径、图片目录 或 CSV 文件路径	-
 -o / --output	必填。输出报告路径，支持 .csv / .xlsx	-
 --csv_col	若输入为 CSV，指定存放图片路径的列名	自动取第一列
---model	Hugging Face 模型 ID	Nahrawy/AIorNot
 --device	GPU 设备号，-1 为 CPU	-1
 --threshold	AI 判定阈值（ai_score ≥ 该值视为 AI 生成）	0.5
---batch_size	批处理数量（显存不足时可调小）	8
+--batch_size	批处理数量（模型多时建议 1~4）	4
+--num_runs	每个模型的重复推理次数	3
 
-# 典型用法
-## 检测文件夹内所有图片，输出 Excel 报告
-python aigc_detector.py -i ./test_images -o ./ai_report.xlsx
+典型用法
+# 默认：10 模型 × 3 轮 = 30 次推理/图（CPU 约需 20~40 分钟/13 张）
+python run.py -i ./files -o ./ai_report.xlsx
 
-## 从 CSV 文件读取路径（列名 filepath），GPU 加速，阈值 0.8
-python aigc_detector.py -i list.csv --csv_col filepath -o result.csv --device 0 --threshold 0.8
+# GPU 加速
+python run.py -i ./files -o report.xlsx --device 0
 
-# 输出报告字段
+# 快速模式：每模型 1 轮 = 10 次推理/图
+python run.py -i ./files -o quick.csv --num_runs 1 --device 0
+
+输出报告字段
 字段	说明
 image_path	图片绝对/相对路径
-ai_score	AI 生成概率（0~1），-1 表示读图失败
-label	原始模型标签（ai/human）
-is_ai_generated	根据阈值判定结果（Yes/No/Error）
-ai_probability	百分比形式 AI 概率
-## 注意事项
-支持的图片格式：.jpg, .jpeg, .png, .webp, .bmp, .tiff
-模型准确率有限（约 85%~90%），对高质量新模型生成图可能漏检
+ai_score	10 模型等权平均 AI 概率（0~1）
+ai_score_std	模型间标准差，越小模型共识越强
+model_agreement	AI 判定投票数（如 8/10 表示 8 个模型认为是 AI）
+model_votes	各模型独立判分详情
+label	判定标签（ai/human/error）
+is_ai_generated	根据阈值判定（Yes/No/Error）
+ai_probability	百分比 AI 概率
+confidence_level	置信度：High(<0.05) / Medium(<0.1) / Low(>=0.1)
 
-批处理越大，显存占用越高；若遇到 OOM，请减小 --batch_size
-
-如果网络受限，可提前下载模型并指定本地路径（修改代码中 model_name 为本地文件夹）
+注意事项
+- CPU 上 10 模型 × 3 轮 = 30 次推理/图，速度较慢，建议用 GPU
+- 首次运行需下载约 3.5GB 模型，存放于 ~/.cache/huggingface/hub/
+- 显存不足时可减小 --batch_size 到 1
+- 网络受限可手动下载模型后修改 ENSEMBLE_MODELS 中的路径
